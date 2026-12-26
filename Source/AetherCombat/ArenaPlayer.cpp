@@ -1,4 +1,5 @@
 #include "ArenaFighter.h"
+#include "ArenaMovement.h"
 #include "Attribute/AttributeComponent.h"
 #include "Combat/CombatComponent.h"
 #include "Camera/CameraComponent.h"
@@ -6,25 +7,61 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "TimerManager.h"
+#include "UnrealClient.h"
+#include "AetherCombat.h"
 
 void AArenaPlayer::PawnClientRestart()
 {
     Super::PawnClientRestart();
 #if !UE_BUILD_SHIPPING
+    if (IsLocallyControlled())
+    {
+        bExercise = FParse::Param(FCommandLine::Get(), TEXT("ArenaExercise"));
+        bCapture = FParse::Param(FCommandLine::Get(), TEXT("ArenaCapture"));
+    }
     if (IsLocallyControlled() && FParse::Param(FCommandLine::Get(), TEXT("ArenaSmoke")))
         GetWorldTimerManager().SetTimer(SmokeTimer, this, &AArenaPlayer::Strike, .6f, true);
 #endif
 }
 
-AArenaPlayer::AArenaPlayer()
+void AArenaPlayer::Tick(float DeltaSeconds)
+{
+    Super::Tick(DeltaSeconds);
+#if !UE_BUILD_SHIPPING
+    if (!IsLocallyControlled() || Health->IsDead() || (!bExercise && !bCapture)) return;
+    const float Previous = Elapsed;
+    Elapsed += DeltaSeconds;
+    if (bCapture && Elapsed >= 3.25f)
+    {
+        bCapture = false;
+        FScreenshotRequest::RequestScreenshot(TEXT("ArenaPreview.png"),false,false);
+    }
+    if (!bExercise) return;
+    if (Previous < .25f && Elapsed >= .25f) Sprint();
+    if (Elapsed >= .25f && Elapsed < .85f) Forward(1);
+    if (Previous < .85f && Elapsed >= .85f) { Walk(); Focus(); }
+    if (Previous < 1.7f && Elapsed >= 1.7f) Burst();
+    if (Previous < 2.6f && Elapsed >= 2.6f)
+    {
+        Dodge();
+        bExercise = false;
+        GetWorldTimerManager().SetTimer(SmokeTimer,this,&AArenaPlayer::Strike,.6f,true);
+    }
+#endif
+}
+
+AArenaPlayer::AArenaPlayer(const FObjectInitializer& Init)
+    : Super(Init.SetDefaultSubobjectClass<UArenaMovement>(ACharacter::CharacterMovementComponentName))
 {
     auto* Arm = CreateDefaultSubobject<USpringArmComponent>("Orbit");
     Arm->SetupAttachment(RootComponent);
     Arm->bUsePawnControlRotation = true;
     Arm->TargetArmLength = 420;
-    Arm->TargetOffset = FVector(0,0,75);
+    Arm->TargetOffset = FVector(0,0,95);
+    Arm->SocketOffset = FVector(0,72,0);
     auto* View = CreateDefaultSubobject<UCameraComponent>("View");
     View->SetupAttachment(Arm, USpringArmComponent::SocketName);
+    View->SetRelativeRotation(FRotator(-7,0,0));
 }
 
 void AArenaPlayer::SetupPlayerInputComponent(UInputComponent* Input)
@@ -62,23 +99,18 @@ void AArenaPlayer::Focus() { ServerAction(3); }
 
 void AArenaPlayer::ServerAction_Implementation(uint8 Kind)
 {
-    Combat->Execute(static_cast<Aether::Action>(Kind));
+    const bool bAccepted = Combat->Execute(static_cast<Aether::Action>(Kind));
+    if (bAccepted && Kind != 0)
+        UE_LOG(LogAetherCombat,Verbose,TEXT("Skill %u accepted energy=%d"),Kind,Combat->GetEnergy());
 }
 
 void AArenaPlayer::Sprint()
 {
     if (Health->IsDead()) return;
-    GetCharacterMovement()->MaxWalkSpeed = 800;
-    ServerSprint(true);
+    CastChecked<UArenaMovement>(GetCharacterMovement())->bSprintHeld = true;
 }
 
 void AArenaPlayer::Walk()
 {
-    GetCharacterMovement()->MaxWalkSpeed = 500;
-    ServerSprint(false);
-}
-
-void AArenaPlayer::ServerSprint_Implementation(bool bHeld)
-{
-    if (!Health->IsDead()) GetCharacterMovement()->MaxWalkSpeed = bHeld ? 800 : 500;
+    CastChecked<UArenaMovement>(GetCharacterMovement())->bSprintHeld = false;
 }

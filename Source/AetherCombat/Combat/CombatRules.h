@@ -6,6 +6,21 @@
 namespace Aether
 {
 enum class Action : uint8_t { Strike, Dodge, Burst, Focus, Count };
+enum class Effect : uint8_t { Immunity, Empower, Weaken, Count };
+
+struct Status
+{
+    double Ends[int(Effect::Count)]{};
+    void Grant(Effect Kind, double Now, double Seconds)
+    {
+        if (Kind < Effect::Count && Seconds > 0 && std::isfinite(Now+Seconds))
+            Ends[int(Kind)] = std::max(Ends[int(Kind)],Now+Seconds);
+    }
+    bool Has(Effect Kind, double Now) const
+    {
+        return Kind < Effect::Count && Now < Ends[int(Kind)];
+    }
+};
 
 struct Ability
 {
@@ -25,7 +40,9 @@ static_assert(sizeof(Abilities) / sizeof(Ability) == int(Action::Count));
 struct Timeline
 {
     double Ready[int(Action::Count)]{};
-    double BusyUntil = 0, ComboUntil = 0, ImmuneUntil = 0, BuffUntil = 0;
+    double BusyUntil = 0, ComboUntil = 0;
+    Status Effects;
+    Action Current = Action::Count;
     int Combo = 0;
 
     // Only accepted requests spend energy or advance the combo.
@@ -36,6 +53,7 @@ struct Timeline
         const auto& Skill = Abilities[Index];
         if (Now < BusyUntil || Now < Ready[Index] || Energy < Skill.Cost) return false;
         Energy -= Skill.Cost;
+        Current = Kind;
         BusyUntil = Now + Skill.Lock;
         Ready[Index] = Now + Skill.Cooldown;
         if (Kind == Action::Strike)
@@ -43,8 +61,8 @@ struct Timeline
             Combo = Now < ComboUntil ? Combo % 3 + 1 : 1;
             ComboUntil = Now + 1.1;
         }
-        if (Kind == Action::Dodge) ImmuneUntil = Now + 0.30;
-        if (Kind == Action::Focus) BuffUntil = Now + 4.0;
+        if (Kind == Action::Dodge) Effects.Grant(Effect::Immunity,Now,.30);
+        if (Kind == Action::Focus) Effects.Grant(Effect::Empower,Now,4);
         return true;
     }
 
@@ -52,7 +70,8 @@ struct Timeline
     {
         if (Kind >= Action::Count) return 0;
         return Abilities[int(Kind)].Damage * (Kind == Action::Strike && Combo == 3 ? 1.5f : 1.f)
-            * (Now < BuffUntil ? 1.5f : 1.f);
+            * (Effects.Has(Effect::Empower,Now) ? 1.5f : 1.f)
+            * (Effects.Has(Effect::Weaken,Now) ? .7f : 1.f);
     }
 };
 

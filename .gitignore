@@ -14,3 +14,7 @@
 *.uasset
 *.umap
 .vsconfig
+/Rules.exe
+/Jobs.exe
+/*.obj
+/Content/Characters/

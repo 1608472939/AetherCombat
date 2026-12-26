@@ -32,6 +32,7 @@ class AArenaStage : public AActor
     GENERATED_BODY()
 public:
     AArenaStage();
+    virtual void BeginPlay() override;
 };
 
 UCLASS()

@@ -8,13 +8,15 @@
 #include "Combat/CombatComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/DirectionalLightComponent.h"
-#include "Components/SkyLightComponent.h"
+#include "Components/ExponentialHeightFogComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/Canvas.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerStart.h"
+#include "GameFramework/GameStateBase.h"
 #include "TimerManager.h"
 #include "UObject/ConstructorHelpers.h"
 #include "AetherCombat.h"
@@ -25,11 +27,13 @@ AArenaStage::AArenaStage()
     bAlwaysRelevant = true;
     RootComponent = CreateDefaultSubobject<USceneComponent>("Origin");
     static ConstructorHelpers::FObjectFinder<UStaticMesh> Cube(TEXT("/Engine/BasicShapes/Cube.Cube"));
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> Base(TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
     auto Block = [&](FName Name, FVector At, FVector Size)
     {
         auto* Box = CreateDefaultSubobject<UStaticMeshComponent>(Name);
         Box->SetupAttachment(RootComponent);
         Box->SetStaticMesh(Cube.Object);
+        Box->SetMaterial(0,Base.Object);
         Box->SetRelativeLocation(At);
         Box->SetRelativeScale3D(Size);
         Box->SetCollisionProfileName("BlockAll");
@@ -41,6 +45,11 @@ AArenaStage::AArenaStage()
     Block("West", {0,-1800,110}, {36,.5,2.2});
     Block("CoverA", {0,650,105}, {.25,3,2.1});
     Block("CoverB", {0,-650,105}, {.25,3,2.1});
+    auto* Fog = CreateDefaultSubobject<UExponentialHeightFogComponent>("Horizon");
+    Fog->SetupAttachment(RootComponent);
+    Fog->SetFogDensity(.032f);
+    Fog->SetFogHeightFalloff(.16f);
+    Fog->SetFogInscatteringColor(FLinearColor(.16f,.32f,.52f));
     auto* Sun = CreateDefaultSubobject<UDirectionalLightComponent>("Key");
     Sun->SetupAttachment(RootComponent);
     Sun->SetMobility(EComponentMobility::Movable);
@@ -53,6 +62,22 @@ AArenaStage::AArenaStage()
     Fill->SetCastShadows(false);
     Fill->SetLightColor(FLinearColor(.32f,.55f,1.f));
     Fill->SetIntensity(2.f);
+}
+
+void AArenaStage::BeginPlay()
+{
+    Super::BeginPlay();
+    if (GetNetMode() == NM_DedicatedServer) return;
+    TInlineComponentArray<UStaticMeshComponent*> Blocks(this);
+    for (auto* Block : Blocks)
+    {
+        const bool Floor = Block->GetFName() == TEXT("Floor");
+        const bool Cover = Block->GetName().StartsWith(TEXT("Cover"));
+        const FLinearColor Tint = Floor ? FLinearColor(.16f,.22f,.31f) :
+            Cover ? FLinearColor(.88f,.27f,.065f) : FLinearColor(.055f,.105f,.19f);
+        if (auto* Material = Block->CreateDynamicMaterialInstance(0))
+            Material->SetVectorParameterValue(TEXT("Color"),Tint);
+    }
 }
 
 AArenaMode::AArenaMode()
@@ -160,11 +185,21 @@ void AArenaHUD::DrawHUD()
     if (!Player || !Canvas) return;
     const float HP = Player->Health->GetCurrentHealth();
     const int Energy = Player->Combat->GetEnergy();
-    DrawRect(FLinearColor(.02f,.03f,.06f,.9f),20,20,308,82);
+    DrawRect(FLinearColor(.012f,.022f,.045f,.9f),20,20,308,128);
     DrawText(FString::Printf(TEXT("AETHER   /   HP %.0f     ENERGY %d"),HP,Energy),
         FLinearColor::White,32,29,nullptr,1.15f);
     DrawRect(FLinearColor(.15f,.9f,.68f),32,58,2.8f*HP,10);
     DrawRect(FLinearColor(.3f,.55f,1),32,76,2.8f*Energy,8);
+    if (const auto* State = GetWorld()->GetGameState())
+    {
+        const double Now = State->GetServerWorldTimeSeconds();
+        const auto* Skills = Player->Combat.Get();
+        DrawText(FString::Printf(TEXT("DODGE %.1f    BURST %.1f    FOCUS %.1f"),
+            Skills->Remaining(Aether::Action::Dodge,Now), Skills->Remaining(Aether::Action::Burst,Now),
+            Skills->Remaining(Aether::Action::Focus,Now)),FLinearColor::White,32,108);
+        DrawText(Skills->ActiveTags(Now).ToStringSimple(), FLinearColor(.4f,.95f,1),32,128);
+    }
+    DrawRect(FLinearColor(.012f,.022f,.045f,.88f),16,Canvas->SizeY-52,399,34);
     DrawText(TEXT("LMB Strike    RMB Dodge    Q Burst    E Focus    Shift Sprint"),
         FLinearColor::White,28,Canvas->SizeY-42,nullptr,1.1f);
     if (HP <= 0) DrawText(TEXT("Reforming..."),FLinearColor::White,Canvas->SizeX*.45,150,nullptr,2);

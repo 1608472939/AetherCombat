@@ -14,7 +14,7 @@
 #include "Net/UnrealNetwork.h"
 #include "UObject/ConstructorHelpers.h"
 
-AArenaFighter::AArenaFighter()
+AArenaFighter::AArenaFighter(const FObjectInitializer& Init) : Super(Init)
 {
     bReplicates = true;
     bUseControllerRotationYaw = false;
@@ -76,13 +76,14 @@ void AArenaFighter::LoadPresentation()
         TEXT("Unarmed/MM_Idle"), TEXT("Unarmed/Jog/MF_Unarmed_Jog_Fwd"), TEXT("Unarmed/Jump/MM_Fall_Loop"),
         TEXT("Unarmed/Attack/MM_Attack_01"), TEXT("Unarmed/Attack/MM_Attack_02"), TEXT("Unarmed/Attack/MM_Attack_03"),
         TEXT("Unarmed/Jump/MM_Dash"), TEXT("Unarmed/Attack/MM_ChargedAttack"),
-        TEXT("Rifle/HitReact/MM_HitReact_Front_Lgt_01"), TEXT("Death/MM_Death_Front_01")
+        // The rifle hit reactions are additive. Use a short full-body compression instead.
+        TEXT("Unarmed/Jump/MM_Land"), TEXT("Death/MM_Death_Front_01")
     };
     for (const TCHAR* Path : Paths)
     {
         const FString Name = Root + TEXT("Anims/") + Path;
         UAnimSequence* Sequence = FPackageName::DoesPackageExist(Name) ? LoadObject<UAnimSequence>(nullptr,*Name) : nullptr;
-        if (!Sequence || Sequence->GetSkeleton() != Skin->GetSkeleton())
+        if (!Sequence || Sequence->IsValidAdditive() || Sequence->GetSkeleton() != Skin->GetSkeleton())
         {
             UE_LOG(LogAetherCombat,Warning,TEXT("Missing or incompatible clip %s"),*Name);
             Clips.Reset();

@@ -12,7 +12,7 @@ class AArenaFighter : public ACharacter
 {
     GENERATED_BODY()
 public:
-    AArenaFighter();
+    AArenaFighter(const FObjectInitializer& Init = FObjectInitializer::Get());
     UPROPERTY(VisibleAnywhere)
     TObjectPtr<UAttributeComponent> Health;
     UPROPERTY(VisibleAnywhere)
@@ -48,11 +48,15 @@ class AArenaPlayer : public AArenaFighter
 {
     GENERATED_BODY()
 public:
-    AArenaPlayer();
+    AArenaPlayer(const FObjectInitializer& Init);
+    virtual void Tick(float DeltaSeconds) override;
     virtual void PawnClientRestart() override;
     virtual void SetupPlayerInputComponent(UInputComponent* Input) override;
 private:
     FTimerHandle SmokeTimer;
+    bool bExercise = false;
+    bool bCapture = false;
+    float Elapsed = 0;
     void Forward(float Axis);
     void Right(float Axis);
     void Turn(float Axis);
@@ -66,8 +70,6 @@ private:
     void Leap();
     UFUNCTION(Server, Reliable)
     void ServerAction(uint8 Kind);
-    UFUNCTION(Server, Reliable)
-    void ServerSprint(bool bHeld);
 };
 
 UCLASS()
