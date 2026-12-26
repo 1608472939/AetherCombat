@@ -30,6 +30,14 @@ protected:
     UPROPERTY()
     TObjectPtr<UStaticMeshComponent> Body;
     UPROPERTY()
+    TObjectPtr<UStaticMeshComponent> Helmet;
+    UPROPERTY()
+    TArray<TObjectPtr<class UAnimSequence>> Clips;
+    void LoadPresentation();
+    void PlayClip(int32 Index, float Duration = 0);
+    int32 ActiveClip = INDEX_NONE;
+    double ClipEnd = 0;
+    UPROPERTY()
     TObjectPtr<UStaticMeshComponent> Blade;
     double SwingEnd = 0, FlashEnd = 0, GlowEnd = 0;
     float Side = 1;
@@ -68,12 +76,4 @@ class AEnemyCharacter : public AArenaFighter
     GENERATED_BODY()
 public:
     AEnemyCharacter();
-    virtual void BeginPlay() override;
-    void Think();
-private:
-    FVector HomePosition;
-    FVector Destination;
-    FTimerHandle Brain;
-    int PatrolSide = 1;
-    double AttackAt = 0;
 };

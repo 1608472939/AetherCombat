@@ -1,4 +1,8 @@
 #include "ArenaMode.h"
+#include "ArenaAI.h"
+#include "Components/BoxComponent.h"
+#include "NavMesh/NavMeshBoundsVolume.h"
+#include "NavigationSystem.h"
 #include "ArenaFighter.h"
 #include "Attribute/AttributeComponent.h"
 #include "Combat/CombatComponent.h"
@@ -61,6 +65,21 @@ void AArenaMode::InitGame(const FString& Map, const FString& Options, FString& E
 {
     Super::InitGame(Map,Options,Error);
     GetWorld()->SpawnActor<AArenaStage>();
+    EnemyTree = AArenaAI::BuildTree(this);
+    // The Entry map has no brush. Navigation uses the union of component bounds.
+    auto* Bounds = GetWorld()->SpawnActor<ANavMeshBoundsVolume>();
+    if (Bounds)
+    {
+        auto* Area = NewObject<UBoxComponent>(Bounds);
+        Area->SetMobility(EComponentMobility::Static);
+        Area->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Area->SetCanEverAffectNavigation(false);
+        Area->SetBoxExtent({1900,1900,400});
+        Area->SetupAttachment(Bounds->GetRootComponent());
+        Area->RegisterComponent();
+        if (auto* Nav = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld()))
+            Nav->OnNavigationBoundsUpdated(Bounds);
+    }
     for (int i = 0; i < 4; ++i)
         GetWorld()->SpawnActor<APlayerStart>(FVector(-550,i*150-225,100),FRotator::ZeroRotator);
 }
@@ -69,6 +88,39 @@ void AArenaMode::BeginPlay()
 {
     Super::BeginPlay();
     GetWorldTimerManager().SetTimer(RoundTimer,this,&AArenaMode::UpdateRound,1.f,true);
+    if (FParse::Param(FCommandLine::Get(),TEXT("ArenaProfile")))
+    {
+        TickSamples.Reserve(1200);
+        FWorldDelegates::OnWorldTickStart.AddUObject(this,&AArenaMode::BeforeTick);
+        FWorldDelegates::OnWorldTickEnd.AddUObject(this,&AArenaMode::AfterTick);
+    }
+}
+
+void AArenaMode::BeforeTick(UWorld* World, ELevelTick Type, float Delta)
+{
+    if (World == GetWorld()) SampleStart = FPlatformTime::Seconds();
+}
+
+void AArenaMode::AfterTick(UWorld* World, ELevelTick Type, float Delta)
+{
+    if (World != GetWorld() || SampleStart == 0 || World->GetTimeSeconds() < 5 || TickSamples.Num() >= 1200) return;
+    TickSamples.Add((FPlatformTime::Seconds()-SampleStart)*1000.);
+    if (TickSamples.Num() == 1200)
+    {
+        int Alive = 0;
+        for (TActorIterator<AEnemyCharacter> It(World); It; ++It)
+            if (!It->Health->IsDead()) ++Alive;
+        TickSamples.Sort();
+        UE_LOG(LogAetherCombat,Display,TEXT("WorldTick samples=1200 alive=%d median=%.4fms p95=%.4fms"),
+            Alive,(TickSamples[599]+TickSamples[600])*.5,TickSamples[1139]);
+    }
+}
+
+void AArenaMode::EndPlay(const EEndPlayReason::Type Reason)
+{
+    FWorldDelegates::OnWorldTickStart.RemoveAll(this);
+    FWorldDelegates::OnWorldTickEnd.RemoveAll(this);
+    Super::EndPlay(Reason);
 }
 
 void AArenaMode::UpdateRound()
@@ -86,10 +138,17 @@ void AArenaMode::UpdateRound()
     int Load = 0;
     if (FParse::Value(FCommandLine::Get(),TEXT("ArenaBots="),Load))
         Count = FMath::Clamp(Load,1,100);
+    const bool RouteTest = FParse::Param(FCommandLine::Get(),TEXT("ArenaRoute"));
+    if (RouteTest)
+    {
+        Count = 1;
+        if (auto* PC = World->GetFirstPlayerController(); PC && PC->GetPawn())
+            PC->GetPawn()->SetActorLocation({-320,650,96});
+    }
     for (int i = 0; i < Count; ++i)
     {
         const FVector Spawn(220 + (i / 10)*135, (i%10 - (FMath::Min(Count,10)-1)*.5)*135, 96);
-        World->SpawnActor<AEnemyCharacter>(Spawn,FRotator(0,180,0));
+        World->SpawnActor<AEnemyCharacter>(RouteTest ? FVector(320,650,96) : Spawn,FRotator(0,180,0));
     }
     UE_LOG(LogAetherCombat, Display, TEXT("Wave %d requested %d enemies"),Wave,Count);
 }

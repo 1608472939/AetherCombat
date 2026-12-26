@@ -6,7 +6,8 @@ public class AetherCombat : ModuleRules
     {
         PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
         PublicDependencyModuleNames.AddRange(new[] {
-            "Core", "CoreUObject", "Engine", "InputCore", "PhysicsCore", "EnhancedInput"
+            "Core", "CoreUObject", "Engine", "InputCore", "PhysicsCore",
+            "AIModule", "GameplayTasks", "NavigationSystem", "GameplayTags"
         });
         PublicIncludePaths.Add(ModuleDirectory);
     }

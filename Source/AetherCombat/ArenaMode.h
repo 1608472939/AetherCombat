@@ -12,8 +12,15 @@ public:
     AArenaMode();
     virtual void InitGame(const FString& Map, const FString& Options, FString& Error) override;
     virtual void BeginPlay() override;
+    virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+    UPROPERTY(Transient)
+    TObjectPtr<class UBehaviorTree> EnemyTree;
 private:
     FTimerHandle RoundTimer;
+    TArray<double> TickSamples;
+    double SampleStart = 0;
+    void BeforeTick(UWorld* World, ELevelTick Type, float Delta);
+    void AfterTick(UWorld* World, ELevelTick Type, float Delta);
     void UpdateRound();
     int Wave = 0;
     double NextWave = 0;
