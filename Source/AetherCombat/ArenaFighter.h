@@ -1,0 +1,79 @@
+#pragma once
+#include "CoreMinimal.h"
+#include "GameFramework/Character.h"
+#include "ArenaFighter.generated.h"
+
+class UAttributeComponent;
+class UCombatComponent;
+class UStaticMeshComponent;
+
+UCLASS()
+class AArenaFighter : public ACharacter
+{
+    GENERATED_BODY()
+public:
+    AArenaFighter();
+    UPROPERTY(VisibleAnywhere)
+    TObjectPtr<UAttributeComponent> Health;
+    UPROPERTY(VisibleAnywhere)
+    TObjectPtr<UCombatComponent> Combat;
+    UPROPERTY(Replicated)
+    bool bEnemy = false;
+    UFUNCTION(NetMulticast, Unreliable)
+    void ShowAction(uint8 Kind, int32 Combo);
+    virtual void Tick(float DeltaSeconds) override;
+    virtual void BeginPlay() override;
+    virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
+protected:
+    void Die();
+    UPROPERTY()
+    TObjectPtr<UStaticMeshComponent> Body;
+    UPROPERTY()
+    TObjectPtr<UStaticMeshComponent> Blade;
+    double SwingEnd = 0, FlashEnd = 0, GlowEnd = 0;
+    float Side = 1;
+};
+
+UCLASS()
+class AArenaPlayer : public AArenaFighter
+{
+    GENERATED_BODY()
+public:
+    AArenaPlayer();
+    virtual void PawnClientRestart() override;
+    virtual void SetupPlayerInputComponent(UInputComponent* Input) override;
+private:
+    FTimerHandle SmokeTimer;
+    void Forward(float Axis);
+    void Right(float Axis);
+    void Turn(float Axis);
+    void Pitch(float Axis);
+    void Sprint();
+    void Walk();
+    void Strike();
+    void Dodge();
+    void Burst();
+    void Focus();
+    void Leap();
+    UFUNCTION(Server, Reliable)
+    void ServerAction(uint8 Kind);
+    UFUNCTION(Server, Reliable)
+    void ServerSprint(bool bHeld);
+};
+
+UCLASS()
+class AEnemyCharacter : public AArenaFighter
+{
+    GENERATED_BODY()
+public:
+    AEnemyCharacter();
+    virtual void BeginPlay() override;
+    void Think();
+private:
+    FVector HomePosition;
+    FVector Destination;
+    FTimerHandle Brain;
+    int PatrolSide = 1;
+    double AttackAt = 0;
+};

@@ -1,0 +1,16 @@
+/.vs/
+/.idea/
+/.vscode/
+/Binaries/
+/Intermediate/
+/Saved/
+/DerivedDataCache/
+*.sln
+*.slnx
+*.user
+*.suo
+*.VC.db
+/enc_temp_folder/
+*.uasset
+*.umap
+.vsconfig
